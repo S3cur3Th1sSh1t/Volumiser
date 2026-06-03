@@ -49,7 +49,34 @@ namespace DiscImage.EbsDiscTest {
         }
 
         static VirtualDisk GetLocalDiskImage(string path) {
-            return VirtualDisk.OpenDisk(path, FileAccess.Read);
+
+            // DiscUtils 0.16.13's generic VirtualDisk.OpenDisk(path) routes through a
+            // file locator that hardcodes a Windows '\' path separator, which breaks on
+            // Linux/macOS (e.g. "/tmp\/disk.img"). The per-format path constructors use
+            // a working locator, so dispatch by extension to those instead. Using the
+            // path (not stream) constructor is important: multi-extent disks (e.g. a
+            // VMDK descriptor pointing at -flat/-s001 extents) need the locator to
+            // resolve their sibling files. The stream constructor only handles
+            // self-contained images and throws "Unknown type" / "Only Monolithic
+            // Sparse ... can be accessed via a stream" for split/flat disks.
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+
+            switch (ext) {
+                case ".vhd":
+                    return new DiscUtils.Vhd.Disk(path, FileAccess.Read);
+                case ".vhdx":
+                    return new DiscUtils.Vhdx.Disk(path, FileAccess.Read);
+                case ".vmdk":
+                    return new DiscUtils.Vmdk.Disk(path, FileAccess.Read);
+                case ".dmg":
+                    // Dmg has no path constructor; it is always a single self-contained file.
+                    return new DiscUtils.Dmg.Disk(
+                        new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read),
+                        Ownership.Dispose);
+                default:
+                    // .img/.raw/.dd/.bin and anything else: treat as a raw sector image.
+                    return new DiscUtils.Raw.Disk(path, FileAccess.Read);
+            }
         }
 
 
@@ -160,19 +187,19 @@ namespace DiscImage.EbsDiscTest {
 
                             foreach (var file in fs.GetDirectories(filePath)) {
                                 var dirInfo = fs.GetDirectoryInfo(file);
-                                Console.WriteLine($"{dirInfo.LastWriteTimeUtc}  {"DIR",-15} {Path.GetFileName(file)}");
+                                Console.WriteLine($"{dirInfo.LastWriteTimeUtc}  {"DIR",-15} {LeafName(file)}");
                             }
 
                             foreach (var file in fs.GetFiles(filePath)) {
                                 var fileInfo = fs.GetFileInfo(file);
-                                Console.WriteLine($"{fileInfo.LastWriteTimeUtc} { $"{fileInfo.Length / 1024.0 / 1024.0: 0.00}MB",-16} {Path.GetFileName(file)}");
+                                Console.WriteLine($"{fileInfo.LastWriteTimeUtc} { $"{fileInfo.Length / 1024.0 / 1024.0: 0.00}MB",-16} {LeafName(file)}");
                             }
 
                         } else {
 
                             var fileStream = fs.OpenFile(filePath, FileMode.Open, FileAccess.Read);
                             Console.WriteLine($"[+] Opened file with path {filePath} for with size: {fileStream.Length}");
-                            File.WriteAllBytes(Path.GetFileName(filePath), StreamUtilities.ReadExact(fileStream, (int)fileStream.Length));
+                            File.WriteAllBytes(LeafName(filePath), StreamUtilities.ReadExact(fileStream, (int)fileStream.Length));
                         }
                     }
                 } else {
@@ -255,7 +282,7 @@ namespace DiscImage.EbsDiscTest {
         static private async Task DownloadFile(string volumePath) {
 
             using (var fileStream = CurrentFileSystem.OpenFile(volumePath, FileMode.Open, FileAccess.Read)) {
-                using (var outputStream = new FileStream(Path.GetFileName(volumePath), FileMode.OpenOrCreate, FileAccess.ReadWrite)) {
+                using (var outputStream = new FileStream(LeafName(volumePath), FileMode.OpenOrCreate, FileAccess.ReadWrite)) {
                     byte[] buffer = new byte[512 * 1024];
                     long totalRead = 0;
 
@@ -340,6 +367,18 @@ namespace DiscImage.EbsDiscTest {
             }          
         }
 
+        // DiscUtils returns in-disk paths using the volume's separator (e.g. '\' for
+        // NTFS/FAT). Path.GetFileName only strips the host OS separator, so on Linux it
+        // leaves the whole "\Windows\..." path intact in listings and download output
+        // filenames. Take the leaf after either separator so behaviour matches Windows.
+        static string LeafName(string path) {
+            if (string.IsNullOrEmpty(path)) {
+                return path;
+            }
+            int idx = path.LastIndexOfAny(new[] { '\\', '/' });
+            return idx < 0 ? path : path.Substring(idx + 1);
+        }
+
         static string GetHumanSize(long size) {
             if (size < 1024) {
                 return $"{size}";
@@ -356,8 +395,8 @@ namespace DiscImage.EbsDiscTest {
         
         private static void UpdateView() {
             UI.UpdateCurrentPathItems(new string[] { ".." }
-            .Concat(CurrentFileSystem.GetDirectories(CurrentPath).Select(pi => Path.GetFileName(pi))
-            .Concat(CurrentFileSystem.GetFiles(CurrentPath)).Select(pi => Path.GetFileName(pi)))
+            .Concat(CurrentFileSystem.GetDirectories(CurrentPath).Select(pi => LeafName(pi))
+            .Concat(CurrentFileSystem.GetFiles(CurrentPath)).Select(pi => LeafName(pi)))
             .ToList());
         }
     }

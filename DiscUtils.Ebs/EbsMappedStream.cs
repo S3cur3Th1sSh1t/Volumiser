@@ -45,12 +45,12 @@ namespace DiscUtils.Ebs {
 
             while (response == null || response.NextToken != null) {
 
-                response = EbsClient.ListSnapshotBlocks(new ListSnapshotBlocksRequest {
+                response = EbsClient.ListSnapshotBlocksAsync(new ListSnapshotBlocksRequest {
                     MaxResults = 500,
                     SnapshotId = SnapshotId,
                     StartingBlockIndex = 0,
                     NextToken = response?.NextToken
-                });
+                }).GetAwaiter().GetResult();
 
                 if (response.HttpStatusCode != HttpStatusCode.OK)
                     throw new AmazonEBSException($"Failed to query EBS block with error {response.HttpStatusCode}");
@@ -94,11 +94,11 @@ namespace DiscUtils.Ebs {
 
         void GetBlockData(Block block, byte[] buffer, int offset) {
 
-            var result = EbsClient.GetSnapshotBlock(new GetSnapshotBlockRequest() {
+            var result = EbsClient.GetSnapshotBlockAsync(new GetSnapshotBlockRequest() {
                 BlockIndex = block.Index,
                 BlockToken = block.Token,
                 SnapshotId = SnapshotId
-            });
+            }).GetAwaiter().GetResult();
 
             if(result.HttpStatusCode != System.Net.HttpStatusCode.OK) {
                 throw new IOException($"Failed to read EBS block {block.Index} with HTTP error {result.HttpStatusCode}");

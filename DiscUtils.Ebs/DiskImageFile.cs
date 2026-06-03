@@ -30,10 +30,10 @@ namespace DiscUtils.Ebs {
             SnapshotId = snapshotId;
             EbsClient = new AmazonEBSClient(credentials.GetCredentials().AccessKey, credentials.GetCredentials().SecretKey, region);
 
-            var result = EbsClient.ListSnapshotBlocks(new ListSnapshotBlocksRequest() {
+            var result = EbsClient.ListSnapshotBlocksAsync(new ListSnapshotBlocksRequest() {
                 MaxResults = 1,
                 SnapshotId = snapshotId
-            });
+            }).GetAwaiter().GetResult();
 
             if (result.HttpStatusCode != HttpStatusCode.OK)
                 throw new AmazonEBSException($"Failed to query EBS block with error {result.HttpStatusCode}");

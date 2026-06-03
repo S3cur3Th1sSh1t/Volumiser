@@ -22,11 +22,11 @@ namespace DiscUtils.Ebs {
 
             while (response == null || response.NextToken != null) {
 
-                response = EbsDisk.EbsClient.ListSnapshotBlocks(new ListSnapshotBlocksRequest {
+                response = EbsDisk.EbsClient.ListSnapshotBlocksAsync(new ListSnapshotBlocksRequest {
                     MaxResults = 500,
                     SnapshotId = EbsDisk.SnapshotId,
                     NextToken = response?.NextToken
-                });
+                }).GetAwaiter().GetResult();
                 
                 foreach(var block in response.Blocks) {
                     SnapshotBlocks[block.BlockIndex] = new Block(block.BlockIndex, block.BlockToken);
